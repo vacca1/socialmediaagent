@@ -6,6 +6,7 @@ import {
   StateGraph,
 } from "@langchain/langgraph";
 import { TwitterClient } from "../../clients/twitter/client.js";
+import { InstagramClient } from "../../clients/instagram.js";
 import {
   imageUrlToBuffer,
   isTextOnly,
@@ -174,7 +175,7 @@ const UploadPostGraphConfiguration = Annotation.Root({
 });
 
 interface PostUploadFailureToSlackArgs {
-  uploadDestination: "twitter" | "linkedin";
+  uploadDestination: "twitter" | "linkedin" | "instagram";
   error: any;
   threadId: string;
   postContent: string | ComplexPost;
@@ -401,6 +402,35 @@ export async function uploadPost(
       postContent: state.complexPost || state.post,
       image: state.image,
     });
+  }
+
+  // Instagram: requires an image. Skip if no image is available or credentials not set.
+  if (InstagramClient.isConfigured()) {
+    if (!state.image || isTextOnlyMode) {
+      console.warn(
+        "⚠️ Instagram requer uma imagem. Post ignorado pois não há imagem disponível ou modo texto está ativo.",
+      );
+    } else {
+      try {
+        const instagramClient = new InstagramClient();
+        const caption = ensureSignature(state.post);
+        await instagramClient.createImagePost(state.image.imageUrl, caption);
+        console.log("✅ Post publicado com sucesso no Instagram ✅");
+      } catch (e: any) {
+        console.error("Falha ao publicar no Instagram:", e);
+        const errorString =
+          typeof e === "object" && "message" in e ? e.message : String(e);
+        await postUploadFailureToSlack({
+          uploadDestination: "instagram",
+          error: errorString,
+          threadId:
+            config.configurable?.thread_id ||
+            "no thread id found in configurable",
+          postContent: state.complexPost || state.post,
+          image: state.image,
+        });
+      }
+    }
   }
 
   return {};

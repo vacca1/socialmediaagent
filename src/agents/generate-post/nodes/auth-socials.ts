@@ -2,6 +2,7 @@ import { interrupt, LangGraphRunnableConfig } from "@langchain/langgraph";
 import { GeneratePostAnnotation } from "../generate-post-state.js";
 import { getLinkedInAuthOrInterrupt } from "../../shared/auth/linkedin.js";
 import { getTwitterAuthOrInterrupt } from "../../shared/auth/twitter.js";
+import { getInstagramAuthOrInterrupt } from "../../shared/auth/instagram.js";
 import { HumanInterrupt, HumanResponse } from "@langchain/langgraph/prebuilt";
 import { shouldPostToLinkedInOrg } from "../../utils.js";
 
@@ -29,14 +30,22 @@ export async function authSocialsPassthrough(
     });
   }
 
-  if (!twitterHumanInterrupt && !linkedInHumanInterrupt) {
-    // Use has already authorized. Return early
+  let instagramHumanInterrupt: HumanInterrupt | undefined = undefined;
+  if (process.env.INSTAGRAM_USER_ID || process.env.INSTAGRAM_ACCESS_TOKEN) {
+    instagramHumanInterrupt = await getInstagramAuthOrInterrupt({
+      returnInterrupt: true,
+    });
+  }
+
+  if (!twitterHumanInterrupt && !linkedInHumanInterrupt && !instagramHumanInterrupt) {
+    // User has already authorized. Return early
     return {};
   }
 
   const combinedArgs = {
     ...twitterHumanInterrupt?.action_request.args,
     ...linkedInHumanInterrupt?.action_request.args,
+    ...instagramHumanInterrupt?.action_request.args,
   };
 
   const description = `# Authorization Required
@@ -46,6 +55,7 @@ Please visit the following URL(s) to authorize your social media accounts:
 ${combinedArgs.authorizeTwitterURL ? `Twitter: ${combinedArgs.authorizeTwitterURL}` : ""}
 ${combinedArgs.authorizeLinkedInURL ? `LinkedIn: ${combinedArgs.authorizeLinkedInURL}` : ""}
 ${combinedArgs.authorizationDocs ? `LinkedIn Authorization Docs: ${combinedArgs.authorizationDocs}` : ""}
+${combinedArgs.instagramSetupDocs ? `Instagram Setup Docs: ${combinedArgs.instagramSetupDocs}` : ""}
 
 Once done, please 'accept' this interrupt event.`;
 
